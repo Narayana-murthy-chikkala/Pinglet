@@ -1,4 +1,9 @@
 # Logs
+test-results/
+playwright-report/
+.env
+.env.*
+!.env.example
 logs
 *.log
 npm-debug.log*

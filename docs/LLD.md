@@ -30,4 +30,8 @@ Registration payload uses `fullName`, `email`, `password`, `confirmPassword`, an
 
 ## Current implementation status
 
-This document is a proposed design. Express routes, Prisma models, database, Redis, JWT issuance, and frontend API integration remain unimplemented. Password recovery, email verification, OAuth, and MFA are excluded from this slice.
+PostgreSQL/Prisma models, registration, login, JWT issuance, refresh rotation, reusable access-token middleware, `GET /api/v1/auth/me`, and `POST /api/v1/auth/logout` are implemented. The original processing requirements above describe the target design: Redis limiting, frontend integration, and backend confirmation/terms validation remain pending. Password recovery, email verification, OAuth, and MFA are excluded from this slice.
+
+Access-token verification fixes the algorithm to HS256, checks issuer/audience and required claim types, and loads the active user from PostgreSQL. Only a safe profile is attached to `request.user`; `/me` explicitly returns id, fullName, email, role, and createdAt. Invalid credentials produce `401`; database failures propagate to generic `500` handling.
+
+Logout hashes the presented cookie, locates the matching token, and takes the same user row lock as refresh before setting `revokedAt` on that token only. It is idempotent and clears the cookie with matching options. It does not depend on a usable access JWT. Origin and CSRF header checks run first. Already issued access tokens remain valid until expiry, subject to active-account checks. The existing refresh replay rule still revokes all remaining user refresh sessions if a revoked token is used to refresh. Clients must serialize logout and refresh: logout of an old cookie does not revoke a successor that was already issued by rotation.

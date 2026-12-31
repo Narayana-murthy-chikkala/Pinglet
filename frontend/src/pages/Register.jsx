@@ -1,5 +1,9 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { useDispatch } from 'react-redux'
+import authService from '../services/authService.js'
+import { authenticationError } from '../services/api.js'
+import { clearAuthError } from '../redux/slices/authSlice.js'
 import { ArrowLeft, Bell, Eye, EyeOff, UserRound } from 'lucide-react'
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -25,6 +29,10 @@ function PasswordField({ id, label, value, onChange, visible, onToggle, error, a
 }
 
 export default function Register() {
+  const navigate = useNavigate()
+  const dispatch = useDispatch()
+  const [loading, setLoading] = useState(false)
+  const [serverError, setServerError] = useState('')
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -36,9 +44,11 @@ export default function Register() {
   const [notice, setNotice] = useState('')
   const strength = getPasswordStrength(password)
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+    if (loading) return
     setNotice('')
+    setServerError('')
 
     const nextErrors = {}
     if (!fullName.trim()) nextErrors.fullName = 'Enter your full name.'
@@ -52,7 +62,18 @@ export default function Register() {
 
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length === 0) {
-      setNotice('Account creation is not connected yet. Your information has not been submitted.')
+      setLoading(true)
+      try {
+        await authService.register({ fullName, email, password })
+        dispatch(clearAuthError())
+        navigate('/login', { replace: true, state: { registered: true } })
+      } catch (error) {
+        const failure = authenticationError(error)
+        setErrors(failure.fields)
+        setServerError(failure.message)
+      } finally {
+        setLoading(false)
+      }
     }
   }
 
@@ -98,7 +119,8 @@ export default function Register() {
           </div>
 
           {notice && <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm leading-5 text-blue-900" role="status">{notice}</p>}
-          <button type="submit" className="button-primary min-h-11 w-full">Create account</button>
+          {serverError && <p role="alert" className="text-sm text-red-700">{serverError}</p>}
+          <button type="submit" disabled={loading} className="button-primary min-h-11 w-full disabled:cursor-wait disabled:opacity-60">{loading ? 'Creating account…' : 'Create account'}</button>
         </form>
         <p className="mt-5 text-center text-sm text-slate-600">Already have an account? <Link to="/login" className="font-semibold text-blue-700 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Sign in</Link></p>
       </div>

@@ -1,10 +1,15 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
+import { useDispatch, useSelector } from 'react-redux'
+import { login } from '../redux/slices/authSlice.js'
 import { ArrowLeft, Bell, Eye, EyeOff, Mail } from 'lucide-react'
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function Login() {
+  const dispatch = useDispatch()
+  const location = useLocation()
+  const { loading, error } = useSelector((state) => state.auth)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(false)
@@ -12,8 +17,9 @@ export default function Login() {
   const [errors, setErrors] = useState({})
   const [notice, setNotice] = useState('')
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+    if (loading) return
     setNotice('')
 
     const nextErrors = {}
@@ -26,7 +32,8 @@ export default function Login() {
 
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length === 0) {
-      setNotice('Sign in will be available once NotifyHub authentication is connected.')
+      const result = await dispatch(login({ email, password, rememberMe }))
+      if (login.rejected.match(result)) setErrors(result.payload?.fields || {})
     }
   }
 
@@ -54,6 +61,7 @@ export default function Login() {
           </Link>
           <h1 className="text-3xl font-semibold tracking-tight text-slate-950">Welcome back</h1>
           <p className="mt-2 text-sm leading-6 text-slate-600">Sign in to continue managing your notifications.</p>
+          {location.state?.registered && <p role="status" className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Your account has been created. Sign in to continue.</p>}
 
           <form className="mt-8 space-y-5" onSubmit={handleSubmit} noValidate>
             <div>
@@ -85,8 +93,9 @@ export default function Login() {
             </div>
 
             {notice && <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm leading-5 text-blue-900" role="status">{notice}</p>}
+            {error?.message && <p role="alert" className="text-sm text-red-700">{error.message}</p>}
 
-            <button type="submit" className="button-primary min-h-11 w-full">Sign in</button>
+            <button type="submit" disabled={loading} className="button-primary min-h-11 w-full disabled:cursor-wait disabled:opacity-60">{loading ? 'Signing in…' : 'Sign in'}</button>
           </form>
 
           <p className="mt-6 text-center text-sm text-slate-600">Don&apos;t have an account? <Link to="/register" className="font-semibold text-blue-700 hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">Sign up</Link></p>
