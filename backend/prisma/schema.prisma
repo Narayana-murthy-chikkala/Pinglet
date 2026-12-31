@@ -16,6 +16,7 @@ model User {
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   refreshTokens RefreshToken[]
+  applications  Application[]
 
   @@map("users")
 }
@@ -32,4 +33,26 @@ model RefreshToken {
   @@index([userId, revokedAt])
   @@index([expiresAt])
   @@map("refresh_tokens")
+}
+
+enum ApplicationEnvironment {
+  DEVELOPMENT
+  PRODUCTION
+
+  @@map("application_environment")
+}
+
+model Application {
+  id          String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String                 @map("user_id") @db.Uuid
+  name        String                 @db.VarChar(120)
+  description String?                @db.Text
+  environment ApplicationEnvironment @default(DEVELOPMENT)
+  isActive    Boolean                @default(true) @map("is_active")
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user        User                   @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([userId, environment, name])
+  @@map("applications")
 }

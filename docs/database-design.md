@@ -1,4 +1,4 @@
-# Authentication Database Design
+# Database Design
 
 ## PostgreSQL conventions
 
@@ -39,3 +39,22 @@ One user has zero or more refresh-token records (`users.id` to `refresh_tokens.u
 ## Session rotation decision
 
 Each rotation revokes the presented token row and creates the next row. Reuse of a revoked token triggers revocation of every active refresh token for that user, requiring sign-in again. This intentionally favors a simple two-table initial schema over a token-family column; it may sign out the user's other devices after a replay event. Revisit token families if per-device replay isolation becomes a requirement.
+
+## `applications`
+
+| Column | PostgreSQL type | Required | Default or rule |
+| --- | --- | --- | --- |
+| `id` | `uuid` | Yes | Primary key, `gen_random_uuid()` |
+| `user_id` | `uuid` | Yes | Foreign key to `users.id` |
+| `name` | `varchar(120)` | Yes | Must contain at least one character other than whitespace |
+| `description` | `text` | No | `NULL` when omitted |
+| `environment` | `application_environment` | Yes | `DEVELOPMENT`. The Prisma `ApplicationEnvironment` enum also allows `PRODUCTION`. |
+| `is_active` | `boolean` | Yes | `true`. Set to `false` to deactivate the application. |
+| `created_at` | `timestamptz(6)` | Yes | `now()` |
+| `updated_at` | `timestamptz(6)` | Yes | `now()` on insert. Prisma maintains it on updates. |
+
+A user can own any number of applications. Each application has exactly one owner. `ON DELETE RESTRICT` blocks deletion of users who own applications, including inactive ones. `ON UPDATE CASCADE` preserves the relationship if the owner ID changes.
+
+The unique index on `(user_id, environment, name)` prevents duplicate names within an owner's environment. Names are case sensitive and remain reserved when an application is inactive. Different owners or environments can use the same name. The index also supports lookups by owner, so a separate `user_id` index is unnecessary.
+
+The application UUID provides a stable reference for future API keys, notifications, delivery logs, templates, and usage limits.
