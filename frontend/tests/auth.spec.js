@@ -86,7 +86,8 @@ test('registration, duplicate errors, login, protected routes, restoration and l
   await expect(page).toHaveURL('/dashboard')
   const storageIsEmpty = await page.evaluate(() => localStorage.length === 0 && sessionStorage.length === 0)
   expect(storageIsEmpty).toBe(true)
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await page.getByRole('button', { name: 'Profile menu for Browser Test User' }).click()
+  await page.getByRole('button', { name: 'Log out', exact: true }).click()
   await expect(page).toHaveURL('/login')
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled()
   expect((await context.cookies()).some((cookie) => cookie.name === 'notifyhub_refresh')).toBe(false)
@@ -126,7 +127,8 @@ test('logout waits for a pending rotation and cannot be undone by its response',
   })
   await arrived
   const logoutResponse = page.waitForResponse('**/auth/logout')
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await page.getByRole('button', { name: 'Profile menu for Browser Test User' }).click()
+  await page.getByRole('button', { name: 'Log out', exact: true }).click()
   await expect(page).toHaveURL('/login')
   releaseRefresh()
   await pending
@@ -141,7 +143,7 @@ test('logout waits for a pending rotation and cannot be undone by its response',
 
 test('backend unavailability clears restoration and shows actionable form errors', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.route('http://localhost:3000/**', (route) => route.abort('failed'))
+  await page.route('http://localhost:3001/**', (route) => route.abort('failed'))
   await page.goto('/dashboard')
   await expect(page).toHaveURL('/login')
   await expect(page.getByRole('alert')).toContainText('Unable to reach NotifyHub')

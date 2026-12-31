@@ -14,7 +14,7 @@ If logout cannot contact the backend, the UI clears local authentication and war
 
 ## Verification
 
-Run `npm run lint` and `npm run build`. `npm run test:e2e` runs Chrome browser tests against PostgreSQL with a dedicated backend process using three-second access tokens and a separate Vite server on port 5174. Ports 3000 and 5174 must be available; Chrome and the backend dependencies must be installed. Test configuration overrides apply only to the test process. Temporary users and sessions are removed after the suite. Browser checks cover registration, duplicates, login errors, protected routes, restoration, concurrent expiry, logout during rotation, unavailable backend responses, and failed refresh. Intentional HTTP/network errors are expected in negative tests; unexpected console errors and unhandled exceptions fail the tests.
+Run `npm run lint` and `npm run build`. `npm run test:e2e` runs Chrome browser tests against PostgreSQL with a dedicated backend process on port 3001 using three-second access tokens and a separate Vite server on port 5174. Ports 3001 and 5174 must be available; Chrome and the backend dependencies must be installed. Test configuration overrides apply only to the test process. Temporary users and sessions are removed after the suite. Browser checks cover registration, duplicates, login errors, protected routes, restoration, concurrent expiry, logout during rotation, unavailable backend responses, and failed refresh. Dashboard checks cover all 14 routes, active links, collapse, mobile/tablet drawers, profile menus, nested reloads, and logout. Intentional HTTP/network errors are expected in negative tests; unexpected console errors and unhandled exceptions fail the tests.
 
 ## Vite template notes
 

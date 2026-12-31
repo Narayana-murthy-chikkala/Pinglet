@@ -1,6 +1,57 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Menu, X, Bell } from 'lucide-react'
+import { Menu, X, Bell, PanelLeftClose, PanelLeftOpen, ChevronDown, ChevronRight, Settings, LogOut } from 'lucide-react'
+import { useDispatch, useSelector } from 'react-redux'
+import { logout } from '../redux/slices/authSlice.js'
+
+export function DashboardNavbar({ title, collapsed, mobileOpen, onToggleDesktop, onToggleMobile }) {
+  const dispatch = useDispatch()
+  const { user, loading } = useSelector((state) => state.auth)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const profileRef = useRef(null)
+  const profileButtonRef = useRef(null)
+  const initials = user.fullName.trim().split(/\s+/).slice(0, 2).map((name) => name[0]).join('').toUpperCase()
+
+  useEffect(() => {
+    if (!profileOpen) return
+    function closeOutside(event) {
+      if (!profileRef.current?.contains(event.target)) setProfileOpen(false)
+    }
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') {
+        setProfileOpen(false)
+        profileButtonRef.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [profileOpen])
+
+  return <header className="sticky top-0 z-10 flex h-20 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
+    <div className="flex min-w-0 items-center gap-3">
+      <button type="button" onClick={onToggleDesktop} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} aria-controls="desktop-sidebar" className="hidden size-9 shrink-0 place-items-center rounded-md text-slate-500 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600 lg:grid">{collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}</button>
+      <button type="button" onClick={onToggleMobile} aria-label="Open sidebar" aria-expanded={mobileOpen} aria-controls="mobile-sidebar" className="grid size-9 shrink-0 place-items-center rounded-md text-slate-500 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600 lg:hidden"><Menu size={20} /></button>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold text-slate-900">{title}</p>
+        {title !== 'Dashboard' && <nav aria-label="Breadcrumb" className="mt-1 hidden items-center gap-1.5 text-xs text-slate-500 sm:flex"><Link to="/dashboard" className="rounded hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-600">Dashboard</Link><ChevronRight size={12} aria-hidden="true" /><span aria-current="page" className="truncate">{title}</span></nav>}
+      </div>
+    </div>
+    <div ref={profileRef} className="relative shrink-0" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setProfileOpen(false) }}>
+      <button ref={profileButtonRef} type="button" aria-label={`Profile menu for ${user.fullName}`} aria-expanded={profileOpen} aria-controls="profile-options" onClick={() => setProfileOpen((open) => !open)} className="flex items-center gap-2.5 rounded-md p-1.5 text-sm text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-blue-600">
+        <span aria-hidden="true" className="grid size-8 place-items-center rounded-full border border-slate-200 bg-slate-50 text-xs font-semibold">{initials}</span><span className="hidden max-w-40 truncate sm:block">{user.fullName}</span><ChevronDown size={15} aria-hidden="true" />
+      </button>
+      {profileOpen && <div id="profile-options" className="absolute right-0 top-full mt-2 w-60 rounded-md border border-slate-200 bg-white p-1.5" aria-label="Profile options">
+        <div className="border-b border-slate-100 px-3 py-2.5"><p className="truncate text-sm font-semibold text-slate-900">{user.fullName}</p><p className="mt-0.5 truncate text-xs text-slate-500">{user.email}</p></div>
+        <Link to="/dashboard/settings" onClick={() => setProfileOpen(false)} className="mt-1 flex items-center gap-2.5 rounded px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-blue-600"><Settings size={16} aria-hidden="true" />Account settings</Link>
+        <button type="button" disabled={loading} onClick={() => dispatch(logout())} className="flex w-full items-center gap-2.5 rounded px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-60"><LogOut size={16} aria-hidden="true" />{loading ? 'Signing out…' : 'Log out'}</button>
+      </div>}
+    </div>
+  </header>
+}
 
 const links = [
   ['Features', '#features'],
