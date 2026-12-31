@@ -1,9 +1,10 @@
 import { configureStore } from '@reduxjs/toolkit'
 import authReducer, { sessionReceived, sessionCleared } from './slices/authSlice.js'
+import applicationReducer from './slices/applicationSlice.js'
 import { configureAuth } from '../services/api.js'
 
 export const store = configureStore({
-  reducer: { auth: authReducer },
+  reducer: { auth: authReducer, applications: applicationReducer },
   devTools: false,
 })
 

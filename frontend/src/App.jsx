@@ -7,6 +7,7 @@ import { useDispatch } from 'react-redux'
 import { initializeSession } from './redux/slices/authSlice.js'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import Dashboard from './pages/Dashboard.jsx'
+import Applications from './pages/Applications.jsx'
 import DashboardLayout from './layouts/DashboardLayout.jsx'
 import DashboardPlaceholder from './pages/DashboardPlaceholder.jsx'
 import { dashboardPages } from './config/dashboardNavigation.js'
@@ -27,7 +28,11 @@ function App() {
     <Route element={<ProtectedRoute />}>
       <Route path="/dashboard" element={<DashboardLayout />}>
         <Route index element={<Dashboard />} />
-        {dashboardPages.filter((page) => page.path !== '/dashboard').map((page) => <Route key={page.path} path={page.path.slice('/dashboard/'.length)} element={<DashboardPlaceholder title={page.title} />} />)}
+        {dashboardPages.filter((page) => page.path !== '/dashboard').map((page) => {
+          const path = page.path.slice('/dashboard/'.length)
+          const element = path === 'applications' ? <Applications /> : <DashboardPlaceholder title={page.title} />
+          return <Route key={page.path} path={path} element={element} />
+        })}
         <Route path="*" element={<DashboardPlaceholder title="Page not found" />} />
       </Route>
     </Route>

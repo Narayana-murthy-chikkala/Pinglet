@@ -1,5 +1,6 @@
 const express = require('express')
 const authRoutes = require('./routes/authRoutes')
+const applicationRoutes = require('./routes/applicationRoutes')
 const errorHandler = require('./middleware/errorHandler')
 const cookieParser = require('cookie-parser')
 const cors = require('cors')
@@ -11,7 +12,7 @@ app.disable('x-powered-by')
 app.use(cors({
   origin: allowedOrigins,
   credentials: true,
-  methods: ['GET', 'POST', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-NotifyHub-CSRF'],
 }))
 app.use(cookieParser())
@@ -20,6 +21,7 @@ app.use('/api/v1/auth', (request, response, next) => {
   response.set('Cache-Control', 'no-store')
   next()
 }, authRoutes)
+app.use('/api/v1/applications', applicationRoutes)
 app.use((request, response) => {
   response.status(404).json({
     error: {

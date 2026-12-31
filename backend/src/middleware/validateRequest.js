@@ -1,6 +1,6 @@
-function validateRequest(schema) {
+function validateRequest(schema, source = 'body') {
   return (request, response, next) => {
-    const result = schema.safeParse(request.body)
+    const result = schema.safeParse(request[source])
 
     if (!result.success) {
       return response.status(400).json({
@@ -15,7 +15,9 @@ function validateRequest(schema) {
       })
     }
 
-    request.body = result.data
+    if (source === 'body') request.body = result.data
+    else response.locals[source] = result.data
+
     return next()
   }
 }

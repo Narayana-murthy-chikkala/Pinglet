@@ -75,3 +75,65 @@ No password, password hash, refresh token, refresh hash, or session metadata is 
 ## Token and cookie contract
 
 Access JWT lifetime defaults to 15 minutes; verification uses a fixed HS256 algorithm allowlist and validates `iss`, `aud`, `sub`, `iat`, `exp`, `jti`, and role shape. Refresh tokens are high-entropy opaque random values with server-side SHA-256 hashes. Production cookie: `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age` matching session expiry. Development omits `Secure` for local HTTP. Refresh/logout require exact-origin CORS allowlisting and the custom CSRF header. Registration, login, refresh, logout, and current-user endpoints are implemented; Redis protection is pending.
+
+## Application Management API
+
+All endpoints below require `Authorization: Bearer <access-token>` for an active account. Write requests use JSON. The account identified by the token owns every application created through the API. Unknown body fields, including `userId`, are rejected. The response for a single application is `{ "application": { ... } }` and application IDs in URLs must be valid UUIDs.
+
+| Method | Path | Request | Success |
+| --- | --- | --- | --- |
+| POST | `/api/v1/applications` | Required `name` and `environment`. Optional `description`. | `201` with the created application. |
+| GET | `/api/v1/applications` | Optional query parameters below. | `200` with the owner's applications and pagination. |
+| GET | `/api/v1/applications/:id` | Application UUID in the path. | `200` with the application. |
+| PATCH | `/api/v1/applications/:id` | At least one of `name`, `description`, or `environment`. Omitted fields stay unchanged. | `200` with the updated application. |
+| PATCH | `/api/v1/applications/:id/status` | `{"isActive":false}` to deactivate or `{"isActive":true}` to activate. | `200` with the application. Repeating the same status leaves `updatedAt` unchanged. |
+
+Names are trimmed and must contain 1 to 120 characters after trimming. The environment must be `DEVELOPMENT` or `PRODUCTION`. The optional description accepts up to 2,000 characters or `null`. Use `null` to clear it. New applications start active. Names are case sensitive and unique within each owner and environment, including for inactive applications.
+
+Example registration body:
+
+```json
+{"name":"Billing","description":"Transactional invoice messages","environment":"PRODUCTION"}
+```
+
+An application object contains:
+
+```json
+{
+  "id": "d5039cc1-8f75-4dea-98c8-41cf3bd14c1a",
+  "userId": "5f578716-3616-4d77-99e8-8227d56c45f1",
+  "name": "Billing",
+  "description": "Transactional invoice messages",
+  "environment": "PRODUCTION",
+  "isActive": true,
+  "createdAt": "2026-01-01T12:00:00.000Z",
+  "updatedAt": "2026-01-01T12:00:00.000Z"
+}
+```
+
+### List query parameters
+
+| Parameter | Accepted values | Default |
+| --- | --- | --- |
+| `page` | Integer from 1 to 1,000,000 | `1` |
+| `limit` | Integer from 1 to 100 | `20` |
+| `search` | Case-insensitive literal substring of the name, up to 120 characters | Any name |
+| `environment` | `DEVELOPMENT` or `PRODUCTION` | Both |
+| `isActive` | `true` or `false` | Both |
+| `sortBy` | `name` or `createdAt` | `createdAt` |
+| `sortOrder` | `asc` or `desc` | `desc` |
+
+List responses use `{ "applications": [...], "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 } }`. The total counts records matching the filters before pagination. A page beyond the last one returns an empty list. When no records match, `totalPages` is zero. Sorting uses the application ID to break ties.
+
+### Application errors
+
+Errors use `{ "error": { "code": "...", "message": "..." } }`. Zod errors also include `details` with field names and messages.
+
+| Status | Code | When it occurs |
+| --- | --- | --- |
+| `400` | `VALIDATION_ERROR` or `INVALID_JSON` | Invalid UUID, body, query, or JSON. |
+| `401` | `INVALID_ACCESS_TOKEN` | Missing or invalid token, or the account is inactive. |
+| `404` | `APPLICATION_NOT_FOUND` | The UUID is valid but the application does not exist for the current owner. |
+| `409` | `APPLICATION_NAME_CONFLICT` | The name already exists in the owner's target environment. The database also enforces this during concurrent requests. |
+| `413` | `PAYLOAD_TOO_LARGE` | The JSON body exceeds 16 KB. |
+| `500` | `INTERNAL_SERVER_ERROR` | An unexpected failure. |

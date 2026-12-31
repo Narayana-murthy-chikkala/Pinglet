@@ -24,6 +24,13 @@ function errorHandler(error, request, response, next) {
     })
   }
 
+  if ((error.status === 404 && error.code === 'APPLICATION_NOT_FOUND') ||
+      (error.status === 409 && error.code === 'APPLICATION_NAME_CONFLICT')) {
+    return response.status(error.status).json({
+      error: { code: error.code, message: error.message },
+    })
+  }
+
   if (error.code === 'P2002') {
     return response.status(409).json({
       error: {

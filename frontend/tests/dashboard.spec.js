@@ -75,7 +75,11 @@ test('desktop navigation, collapse, nested reload, profile settings and logout',
     await expect(page.locator('header')).toContainText(title)
     if (path !== '/dashboard') {
       await expect(page.getByRole('main').getByRole('heading', { name: title, exact: true })).toBeVisible()
-      await expect(page.getByRole('main')).toContainText('This feature is not yet available.')
+      if (path === '/dashboard/applications') {
+        await expect(page.getByRole('button', { name: 'Create application' }).first()).toBeVisible()
+      } else {
+        await expect(page.getByRole('main')).toContainText('This feature is not yet available.')
+      }
       await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Dashboard', exact: true })).toHaveAttribute('href', '/dashboard')
     }
   }
