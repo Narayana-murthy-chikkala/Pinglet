@@ -77,6 +77,8 @@ test('desktop navigation, collapse, nested reload, profile settings and logout',
       await expect(page.getByRole('main').getByRole('heading', { name: title, exact: true })).toBeVisible()
       if (path === '/dashboard/applications') {
         await expect(page.getByRole('button', { name: 'Create application' }).first()).toBeVisible()
+      } else if (path === '/dashboard/api-keys') {
+        await expect(page.getByRole('heading', { name: 'No applications yet' })).toBeVisible()
       } else {
         await expect(page.getByRole('main')).toContainText('This feature is not yet available.')
       }
