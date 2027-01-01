@@ -1,5 +1,6 @@
 const app = require('./app')
 const { connectDatabase, disconnectDatabase } = require('./config/database')
+const { startRabbitmq, stopRabbitmq } = require('./config/rabbitmq')
 
 const port = Number(process.env.PORT || 3000)
 let server
@@ -7,6 +8,8 @@ let isShuttingDown = false
 
 async function startServer() {
   await connectDatabase()
+  if (isShuttingDown) return
+  startRabbitmq()
   server = app.listen(port, () => {
     console.log(`NotifyHub API listening on port ${port}.`)
   })
@@ -21,7 +24,7 @@ async function shutDown(signal) {
     await new Promise((resolve) => server.close(resolve))
   }
 
-  await disconnectDatabase()
+  await Promise.all([stopRabbitmq(), disconnectDatabase()])
 }
 
 process.once('SIGINT', () => shutDown('SIGINT').catch(() => process.exit(1)))

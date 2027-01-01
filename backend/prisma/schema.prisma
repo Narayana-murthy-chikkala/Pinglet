@@ -153,6 +153,7 @@ enum OutboxEventStatus {
   PROCESSING
   PUBLISHED
   CANCELLED
+  FAILED
 
   @@map("outbox_event_status")
 }
@@ -239,6 +240,8 @@ model OutboxEvent {
   payload         Json                  @default("{}") @db.JsonB
   status          OutboxEventStatus     @default(PENDING)
   publishAttempts Int                   @default(0) @map("publish_attempts")
+  lastAttemptAt   DateTime?             @map("last_attempt_at") @db.Timestamptz(6)
+  lastErrorCode   String?               @map("last_error_code") @db.VarChar(64)
   availableAt     DateTime              @default(now()) @map("available_at") @db.Timestamptz(6)
   leaseToken      String?               @map("lease_token") @db.Uuid
   leaseExpiresAt  DateTime?             @map("lease_expires_at") @db.Timestamptz(6)

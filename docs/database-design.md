@@ -114,7 +114,7 @@ Intake must insert the notification, channel deliveries and initial dispatch eve
 | Outbox unique `(delivery_id, event_type, event_version)` and `(notification_id, event_type, event_version)` | Persist at most one logical event per target, type and generation/version. Each event has exactly one non-null target. Republish with the same event UUID so consumers can recognize redeliveries. |
 | Outbox `(status, available_at, id)` and `(status, lease_expires_at)` | Claim due pending events in a stable order or recover abandoned processing leases. |
 
-The future relay can claim due rows with `FOR UPDATE SKIP LOCKED` and set a fresh lease token and expiry before committing. A completion must still own that token. On retry, release the lease, set the next available time and return to `PENDING`. On a routed publish confirmation, record `PUBLISHED` and the publication time. Superseded pending work can become `CANCELLED`. Duplicate broker deliveries remain possible after a crash between publish and confirmation persistence.
+The relay claims due rows with `FOR UPDATE SKIP LOCKED` and commits a fresh lease token and expiry before publishing. A completion must still own that unexpired token. On retry, release the lease, set the next available time and return to `PENDING`. On a routed publish confirmation, record `PUBLISHED` and the publication time. Superseded work can become `CANCELLED`. The `20270101190000_track_outbox_publish_failures` migration adds `FAILED` for invalid or exhausted events, a nullable `last_attempt_at` timestamp and a nullable safe `last_error_code`. A crash between a broker confirmation and the database write can produce duplicates on replay.
 
 ### Payload access and retention
 
