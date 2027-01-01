@@ -57,4 +57,30 @@ A user can own any number of applications. Each application has exactly one owne
 
 The unique index on `(user_id, environment, name)` prevents duplicate names within an owner's environment. Names are case sensitive and remain reserved when an application is inactive. Different owners or environments can use the same name. The index also supports lookups by owner, so a separate `user_id` index is unnecessary.
 
-The application UUID provides a stable reference for future API keys, notifications, delivery logs, templates, and usage limits.
+The application UUID links API keys to their application and provides a stable reference for future notifications, delivery logs, templates, and usage limits.
+
+## `api_keys`
+
+| Column | PostgreSQL type | Required | Default or rule |
+| --- | --- | --- | --- |
+| `id` | `uuid` | Yes | Primary key, `gen_random_uuid()` |
+| `application_id` | `uuid` | Yes | Foreign key to `applications.id` |
+| `name` | `varchar(120)` | Yes | Display name with at least one non-whitespace character |
+| `key_prefix` | `varchar(16)` | Yes | Environment prefix plus an eight-character public identifier |
+| `key_hash` | `char(64)` | Yes | Unique lowercase hexadecimal SHA-256 digest of the full key |
+| `expires_at` | `timestamptz(6)` | No | `NULL` when the key has no expiration |
+| `last_used_at` | `timestamptz(6)` | No | Time of the last successful API key authentication |
+| `revoked_at` | `timestamptz(6)` | No | Revocation sets this timestamp once and preserves the row |
+| `created_at` | `timestamptz(6)` | Yes | `now()` |
+
+Each key belongs to one application, and an application can have many keys. The unique index on `key_hash` enforces key uniqueness. The `(application_id, created_at)` index supports per-application lookups in creation order. The foreign key uses `ON DELETE RESTRICT` to protect historical records, including revoked keys, and `ON UPDATE CASCADE` to preserve the relationship if an application ID changes. Key names and display prefixes can repeat. They do not identify keys for authentication.
+
+### Key generation and storage
+
+An active application's environment determines the prefix at issuance. Development keys begin with `nh_test_` and production keys begin with `nh_live_`. The server encodes 38 bytes from Node's cryptographic random generator as unpadded base64url. The first six bytes form the public display identifier and the remaining 32 bytes provide 256 bits of secret randomness. PostgreSQL stores the display prefix and the digest. The full key is available only in the creation response, and the digest is server-private.
+
+### Environment changes and key authentication
+
+The issued prefix never changes. The application update API revokes all unrevoked keys in the same transaction as an environment change. Issue replacement keys in the new environment. Returning to a previous environment cannot revive revoked keys. Activation and deactivation leave key records intact. Apply the same revocation policy to any maintenance operation that changes an application's environment outside the API. Before mounting key authentication in an installation that issued keys under the old policy, revoke any earlier keys whose environment history cannot be verified.
+
+The API key middleware matches the full key digest and verifies revocation, expiry, the application's current environment and activation state, and the owner's active status. The successful check updates `last_used_at` in the same statement.

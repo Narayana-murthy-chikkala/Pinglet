@@ -137,3 +137,74 @@ Errors use `{ "error": { "code": "...", "message": "..." } }`. Zod errors also i
 | `409` | `APPLICATION_NAME_CONFLICT` | The name already exists in the owner's target environment. The database also enforces this during concurrent requests. |
 | `413` | `PAYLOAD_TOO_LARGE` | The JSON body exceeds 16 KB. |
 | `500` | `INTERNAL_SERVER_ERROR` | An unexpected failure. |
+
+## API Key Creation
+
+`POST /api/v1/applications/:id/api-keys` requires `Authorization: Bearer <access-token>` for the application's authenticated owner. The application ID is a UUID. Only active applications can issue keys.
+
+The JSON body requires a `name` of 1 to 120 characters after trimming. An optional `expiresAt` must be a future ISO 8601 date and time with a timezone. Omit it to create a key without an expiration. The server derives the key environment from the stored application.
+
+```json
+{
+  "name": "Invoice service",
+  "expiresAt": "2030-01-01T00:00:00Z"
+}
+```
+
+A successful response is `201 Created` with `Cache-Control: no-store`. Save the value of `key` when you receive it. The API returns the complete key only in this response.
+
+```json
+{
+  "apiKey": {
+    "id": "f91fcaf2-d1d9-4c7b-a447-b0ae4e949ca0",
+    "applicationId": "d5039cc1-8f75-4dea-98c8-41cf3bd14c1a",
+    "name": "Invoice service",
+    "keyPrefix": "nh_live_aB3dE6_F",
+    "expiresAt": "2030-01-01T00:00:00.000Z",
+    "lastUsedAt": null,
+    "revokedAt": null,
+    "createdAt": "2027-01-01T12:00:00.000Z"
+  },
+  "key": "nh_live_aB3dE6_F<redacted>"
+}
+```
+
+Development keys begin with `nh_test_` and production keys with `nh_live_`. The API stores a SHA-256 digest and a public display prefix. Keep the full value out of logs and URLs. The digest remains server-private.
+
+| Status | Code | When it occurs |
+| --- | --- | --- |
+| `400` | `VALIDATION_ERROR` or `INVALID_JSON` | Invalid body, UUID, or JSON. |
+| `400` | `API_KEY_EXPIRATION_IN_PAST` | The expiration has already been reached. |
+| `401` | `INVALID_ACCESS_TOKEN` | Missing or invalid JWT, or an inactive account. |
+| `404` | `APPLICATION_NOT_FOUND` | The application does not exist for the current owner. |
+| `409` | `APPLICATION_INACTIVE` | The owner must activate the application before issuing keys. |
+| `413` | `PAYLOAD_TOO_LARGE` | The JSON body exceeds 16 KB. |
+| `500` | `INTERNAL_SERVER_ERROR` | An unexpected failure. |
+
+## API Key Management
+
+Send `Authorization: Bearer <access-token>` for the application's owner. The application ID and key ID are UUIDs. An owner can review and revoke keys for inactive applications. Responses include `Cache-Control: no-store`.
+
+| Method | Path | Success |
+| --- | --- | --- |
+| GET | `/api/v1/applications/:id/api-keys` | `200` with `{ "apiKeys": [...], "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 } }`. |
+| GET | `/api/v1/applications/:id/api-keys/:keyId` | `200` with `{ "apiKey": { ... } }`. |
+| PATCH | `/api/v1/applications/:id/api-keys/:keyId/revoke` | `200` with `{ "apiKey": { ... } }`. No body is required. Repeated requests preserve the original revocation timestamp. |
+
+Management metadata contains `id`, `applicationId`, `name`, `maskedKey`, `expiresAt`, `lastUsedAt`, `revokedAt`, `createdAt`, and `status`. The masked identifier contains the public display prefix followed by an ellipsis. Status is `REVOKED` when the key has been revoked, `EXPIRED` when an unrevoked key has reached its expiration, and `ACTIVE` otherwise. An inactive application or owner suspends use without changing this key lifecycle status. Raw keys and hashes are absent from management responses.
+
+| List parameter | Accepted values | Default |
+| --- | --- | --- |
+| `page` | Integer from 1 to 1,000,000 | `1` |
+| `limit` | Integer from 1 to 100 | `20` |
+| `search` | Case-insensitive literal substring of the key name, up to 120 characters | Any name |
+| `status` | `ACTIVE`, `EXPIRED`, or `REVOKED` | All statuses |
+| `sortOrder` | `asc` or `desc` on creation date, with ties broken by ID | `desc` |
+
+Pagination counts keys matching the filters before applying the page limit. Invalid arguments return `400 VALIDATION_ERROR`. Missing or invalid JWTs return `401 INVALID_ACCESS_TOKEN`. Listing a missing or foreign application returns `404 APPLICATION_NOT_FOUND`. A missing, foreign, or differently scoped key returns `404 API_KEY_NOT_FOUND`. Unexpected errors return `500 INTERNAL_SERVER_ERROR`.
+
+## Application API Key Authentication
+
+Routes that opt into the reusable middleware accept the complete key in the `X-API-Key` request header. For example, send `X-API-Key: nh_test_<key-suffix>` over HTTPS. The middleware reads only this header and authenticates the application associated with the stored digest. It checks the key's expiration and revocation, the application's active status and environment, and the owner's active status. A successful check records `lastUsedAt`. Missing, invalid, expired, revoked, or ineligible keys all return `401` with `{"error":{"code":"INVALID_API_KEY","message":"A valid API key is required."}}`.
+
+An application environment change revokes its existing unrevoked keys. Create replacement keys afterwards and keep retired keys in the audit history. Application deactivation suspends use until reactivation and leaves revocation timestamps unchanged. The middleware is available for future application routes. The key management routes continue to use JWTs.

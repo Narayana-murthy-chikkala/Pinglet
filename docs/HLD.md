@@ -2,7 +2,7 @@
 
 ## Scope
 
-This is a design for the first authentication slice only. Express routes/controllers/services will later expose registration, login, logout, refresh, and current-user APIs. PostgreSQL via Prisma is the source of truth for users and refresh sessions. Redis will support brute-force rate limiting. The React client will use Redux Toolkit or equivalent in-memory application state for the access token and authenticated profile; no credential or token persistence in localStorage is allowed.
+This design covers account authentication and application API keys. Express exposes registration, login, logout, refresh, and current-user APIs. PostgreSQL via Prisma is the source of truth for users and refresh sessions. Redis rate limiting is planned. The React client keeps the access token and authenticated profile in Redux memory.
 
 ## Component flow
 
@@ -25,4 +25,12 @@ Express rate limiter -- Redis --> login attempt counters
 
 ## Trust boundaries
 
-Treat all browser input, role claims from clients, and cookies as untrusted. Validate all payloads at the API boundary. Restrict CORS to configured origins. Refresh/logout require cookie-aware CSRF and origin checks. Secrets, cookies, authorization headers, and credentials must not enter logs. This section describes intended architecture only; no backend components are configured yet.
+Treat all browser input, role claims from clients, and cookies as untrusted. Validate all payloads at the API boundary. Restrict CORS to configured origins. Refresh and logout require cookie-aware CSRF and origin checks. Keep secrets, cookies, authorization headers, and credentials out of logs.
+
+## Application API keys
+
+Account users present a bearer JWT to create, list, inspect, or revoke keys they own through an application. Application clients will present the full key in the `X-API-Key` header on routes that use the API key middleware. Application identity comes from the stored key's application relationship. The two credential types serve separate trust boundaries.
+
+PostgreSQL is authoritative for key status and usage. The middleware hashes the presented key, checks key eligibility and the current application and owner, and records a successful use in the same database operation. Only key creation returns the full credential. Management responses select safe metadata and display a masked identifier. Request logs must exclude the `X-API-Key` header and creation response body.
+
+Revocation preserves history and blocks new authentication attempts after it commits. Deactivation of the application or its owner suspends key use. Changing an application's environment retires its existing keys in the same transaction to prevent old keys from becoming valid again after a switch. The middleware is ready for future routes and currently has no public application-authenticated endpoint.

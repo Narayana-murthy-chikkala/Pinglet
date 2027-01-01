@@ -51,7 +51,27 @@ async function getApplication(userId, id) {
 }
 
 async function updateApplication(userId, id, data) {
-  return prisma.application.update({ where: { id, userId }, data }).catch(handleWriteError)
+  const where = { id, userId }
+  if (data.environment === undefined) {
+    return prisma.application.update({ where, data }).catch(handleWriteError)
+  }
+
+  return prisma.$transaction(async (transaction) => {
+    const [previous] = await transaction.$queryRaw`
+      SELECT environment::text FROM applications
+      WHERE id = ${id}::uuid AND user_id = ${userId}::uuid
+      FOR UPDATE
+    `
+    if (!previous) throw applicationNotFound()
+    const application = await transaction.application.update({ where, data })
+    if (previous.environment !== application.environment) {
+      await transaction.apiKey.updateMany({
+        where: { applicationId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      })
+    }
+    return application
+  }).catch(handleWriteError)
 }
 
 async function setApplicationStatus(userId, id, isActive) {
@@ -69,4 +89,4 @@ async function setApplicationStatus(userId, id, isActive) {
   })
 }
 
-module.exports = { createApplication, listApplications, getApplication, updateApplication, setApplicationStatus }
+module.exports = { applicationNotFound, createApplication, listApplications, getApplication, updateApplication, setApplicationStatus }

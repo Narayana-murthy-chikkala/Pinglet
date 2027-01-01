@@ -35,4 +35,4 @@ const listApplications = z.strictObject({
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 })
 
-module.exports = { applicationId, applicationStatus, createApplication, listApplications, updateApplication }
+module.exports = { applicationId, applicationStatus, createApplication, listApplications, positiveInteger, updateApplication }

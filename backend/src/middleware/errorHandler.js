@@ -24,8 +24,9 @@ function errorHandler(error, request, response, next) {
     })
   }
 
-  if ((error.status === 404 && error.code === 'APPLICATION_NOT_FOUND') ||
-      (error.status === 409 && error.code === 'APPLICATION_NAME_CONFLICT')) {
+  if ((error.status === 404 && ['APPLICATION_NOT_FOUND', 'API_KEY_NOT_FOUND'].includes(error.code)) ||
+      (error.status === 409 && ['APPLICATION_NAME_CONFLICT', 'APPLICATION_INACTIVE'].includes(error.code)) ||
+      (error.status === 400 && error.code === 'API_KEY_EXPIRATION_IN_PAST')) {
     return response.status(error.status).json({
       error: { code: error.code, message: error.message },
     })
