@@ -24,20 +24,17 @@ function errorHandler(error, request, response, next) {
     })
   }
 
-  if ((error.status === 404 && ['APPLICATION_NOT_FOUND', 'API_KEY_NOT_FOUND'].includes(error.code)) ||
-      (error.status === 409 && ['APPLICATION_NAME_CONFLICT', 'APPLICATION_INACTIVE'].includes(error.code)) ||
-      (error.status === 400 && error.code === 'API_KEY_EXPIRATION_IN_PAST')) {
+  if ((error.status === 404 && ['APPLICATION_NOT_FOUND', 'API_KEY_NOT_FOUND', 'NOTIFICATION_NOT_FOUND'].includes(error.code)) ||
+      (error.status === 409 && ['APPLICATION_NAME_CONFLICT', 'APPLICATION_INACTIVE', 'IDEMPOTENCY_KEY_REUSED', 'NOTIFICATION_NOT_CANCELLABLE'].includes(error.code)) ||
+      (error.status === 400 && ['API_KEY_EXPIRATION_IN_PAST', 'VALIDATION_ERROR'].includes(error.code))) {
     return response.status(error.status).json({
       error: { code: error.code, message: error.message },
     })
   }
 
-  if (error.code === 'P2002') {
-    return response.status(409).json({
-      error: {
-        code: 'EMAIL_ALREADY_REGISTERED',
-        message: 'An account with this email address already exists.',
-      },
+  if (['P1001', 'P1002', 'P1017', 'P2024', 'ECONNREFUSED', 'ECONNRESET'].includes(error.code)) {
+    return response.status(503).json({
+      error: { code: 'SERVICE_UNAVAILABLE', message: 'The database is temporarily unavailable.' },
     })
   }
 

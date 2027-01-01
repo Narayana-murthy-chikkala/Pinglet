@@ -43,16 +43,17 @@ enum ApplicationEnvironment {
 }
 
 model Application {
-  id          String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId      String                 @map("user_id") @db.Uuid
-  name        String                 @db.VarChar(120)
-  description String?                @db.Text
-  environment ApplicationEnvironment @default(DEVELOPMENT)
-  isActive    Boolean                @default(true) @map("is_active")
-  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user        User                   @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  apiKeys     ApiKey[]
+  id            String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String                 @map("user_id") @db.Uuid
+  name          String                 @db.VarChar(120)
+  description   String?                @db.Text
+  environment   ApplicationEnvironment @default(DEVELOPMENT)
+  isActive      Boolean                @default(true) @map("is_active")
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user          User                   @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  apiKeys       ApiKey[]
+  notifications Notification[]
 
   @@unique([userId, environment, name])
   @@map("applications")
@@ -72,4 +73,183 @@ model ApiKey {
 
   @@index([applicationId, createdAt])
   @@map("api_keys")
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  PUSH
+  IN_APP
+
+  @@map("notification_channel")
+}
+
+enum NotificationPriority {
+  LOW
+  NORMAL
+  HIGH
+
+  @@map("notification_priority")
+}
+
+enum NotificationStatus {
+  ACCEPTED
+  SCHEDULED
+  QUEUED
+  PROCESSING
+  RETRYING
+  SENT
+  DELIVERED
+  PARTIALLY_DELIVERED
+  FAILED
+  CANCELLED
+
+  @@map("notification_status")
+}
+
+enum DeliveryStatus {
+  ACCEPTED
+  SCHEDULED
+  QUEUED
+  PROCESSING
+  RETRYING
+  SENT
+  DELIVERED
+  FAILED
+  CANCELLED
+
+  @@map("delivery_status")
+}
+
+enum ConfirmationStatus {
+  PENDING
+  UNSUPPORTED
+  UNCONFIRMED
+  CONFIRMED
+  FAILED
+
+  @@map("confirmation_status")
+}
+
+enum DeliveryAttemptStatus {
+  STARTED
+  ACCEPTED
+  REJECTED
+  UNKNOWN
+
+  @@map("delivery_attempt_status")
+}
+
+enum OutboxEventType {
+  DISPATCH
+  STATUS_CHANGED
+  DEAD_LETTER
+
+  @@map("outbox_event_type")
+}
+
+enum OutboxEventStatus {
+  PENDING
+  PROCESSING
+  PUBLISHED
+  CANCELLED
+
+  @@map("outbox_event_status")
+}
+
+model Notification {
+  id                 String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  applicationId      String                 @map("application_id") @db.Uuid
+  environment        ApplicationEnvironment
+  idempotencyKey     String                 @map("idempotency_key") @db.VarChar(128)
+  requestFingerprint String                 @map("request_fingerprint") @db.Char(64)
+  priority           NotificationPriority   @default(NORMAL)
+  status             NotificationStatus     @default(ACCEPTED)
+  version            Int                    @default(1)
+  scheduledAt        DateTime?              @map("scheduled_at") @db.Timestamptz(6)
+  metadata           Json?                  @db.JsonB
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  application        Application            @relation(fields: [applicationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  deliveries         NotificationDelivery[]
+  outboxEvents       OutboxEvent[]
+
+  @@unique([applicationId, idempotencyKey])
+  @@index([applicationId, createdAt, id])
+  @@index([applicationId, status, createdAt, id])
+  @@index([status, scheduledAt])
+  @@map("notifications")
+}
+
+model NotificationDelivery {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  notificationId     String              @map("notification_id") @db.Uuid
+  channel            NotificationChannel
+  recipient          Json?               @db.JsonB
+  content            Json?               @db.JsonB
+  status             DeliveryStatus      @default(ACCEPTED)
+  confirmationStatus ConfirmationStatus? @map("confirmation_status")
+  attemptCount       Int                 @default(0) @map("attempt_count")
+  dispatchGeneration Int                 @default(1) @map("dispatch_generation")
+  nextRetryAt        DateTime?           @map("next_retry_at") @db.Timestamptz(6)
+  leaseToken         String?             @map("lease_token") @db.Uuid
+  leaseExpiresAt     DateTime?           @map("lease_expires_at") @db.Timestamptz(6)
+  providerMessageId  String?             @map("provider_message_id") @db.VarChar(255)
+  failureCode        String?             @map("failure_code") @db.VarChar(64)
+  sentAt             DateTime?           @map("sent_at") @db.Timestamptz(6)
+  deliveredAt        DateTime?           @map("delivered_at") @db.Timestamptz(6)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  notification       Notification        @relation(fields: [notificationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  attempts           DeliveryAttempt[]
+  outboxEvents       OutboxEvent[]
+
+  @@unique([notificationId, channel])
+  @@index([channel, status])
+  @@index([status, nextRetryAt])
+  @@index([status, leaseExpiresAt])
+  @@map("notification_deliveries")
+}
+
+model DeliveryAttempt {
+  id                 String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deliveryId         String                @map("delivery_id") @db.Uuid
+  attemptNumber      Int                   @map("attempt_number")
+  dispatchGeneration Int                   @map("dispatch_generation")
+  provider           String                @db.VarChar(120)
+  status             DeliveryAttemptStatus @default(STARTED)
+  providerResponseId String?               @map("provider_response_id") @db.VarChar(255)
+  errorCode          String?               @map("error_code") @db.VarChar(64)
+  errorMessage       String?               @map("error_message") @db.VarChar(256)
+  durationMs         Int?                  @map("duration_ms")
+  startedAt          DateTime              @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt        DateTime?             @map("completed_at") @db.Timestamptz(6)
+  delivery           NotificationDelivery  @relation(fields: [deliveryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([deliveryId, attemptNumber])
+  @@map("delivery_attempts")
+}
+
+model OutboxEvent {
+  id              String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventType       OutboxEventType       @map("event_type")
+  notificationId  String?               @map("notification_id") @db.Uuid
+  deliveryId      String?               @map("delivery_id") @db.Uuid
+  eventVersion    Int                   @map("event_version")
+  payload         Json                  @default("{}") @db.JsonB
+  status          OutboxEventStatus     @default(PENDING)
+  publishAttempts Int                   @default(0) @map("publish_attempts")
+  availableAt     DateTime              @default(now()) @map("available_at") @db.Timestamptz(6)
+  leaseToken      String?               @map("lease_token") @db.Uuid
+  leaseExpiresAt  DateTime?             @map("lease_expires_at") @db.Timestamptz(6)
+  publishedAt     DateTime?             @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  notification    Notification?         @relation(fields: [notificationId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  delivery        NotificationDelivery? @relation(fields: [deliveryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([deliveryId, eventType, eventVersion])
+  @@unique([notificationId, eventType, eventVersion])
+  @@index([status, availableAt, id])
+  @@index([status, leaseExpiresAt])
+  @@map("notification_outbox")
 }

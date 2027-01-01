@@ -84,3 +84,42 @@ An active application's environment determines the prefix at issuance. Developme
 The issued prefix never changes. The application update API revokes all unrevoked keys in the same transaction as an environment change. Issue replacement keys in the new environment. Returning to a previous environment cannot revive revoked keys. Activation and deactivation leave key records intact. Apply the same revocation policy to any maintenance operation that changes an application's environment outside the API. Before mounting key authentication in an installation that issued keys under the old policy, revoke any earlier keys whose environment history cannot be verified.
 
 The API key middleware matches the full key digest and verifies revocation, expiry, the application's current environment and activation state, and the owner's active status. The successful check updates `last_used_at` in the same statement.
+
+## Notification storage
+
+The `20270101180000_add_notification_storage` migration adds four tables. Every row has a database-generated UUID. The application owns the notification, the notification owns its deliveries, and each delivery owns its attempts. Outbox events reference exactly one notification or delivery. All five foreign keys use `ON DELETE RESTRICT` to protect history. Resolve tenant ownership through these links and scope reads and writes to the authenticated application.
+
+| Prisma model / table | Stored data and rules |
+| --- | --- |
+| `Notification` / `notifications` | Stores the application ID, its environment at acceptance, idempotency key, normalized request fingerprint (64 lowercase hex characters), priority (default `NORMAL`), overall status, version (starts at 1), optional schedule and metadata object, and creation/update times. Immediate requests start at `ACCEPTED`. For future work, set `SCHEDULED` and the due time explicitly. |
+| `NotificationDelivery` / `notification_deliveries` | One row per notification and channel (`EMAIL`, `SMS`, `PUSH`, `IN_APP`). Each has its own recipient and content objects, delivery and confirmation states, attempt count, dispatch generation, optional next retry, worker lease, provider message ID, safe failure code, sent/delivered times and creation/update times. The attempt count starts at zero and the generation starts at one. |
+| `DeliveryAttempt` / `delivery_attempts` | One provider send intent per delivery and positive attempt number. Records the dispatch generation, provider identifier, start/completion times, optional duration in milliseconds, provider response ID and sanitized error code/message. The attempt UUID can serve as a stable provider request reference. Persist the `STARTED` attempt before the external call. Its outcome is `ACCEPTED`, `REJECTED` or `UNKNOWN`. |
+| `OutboxEvent` / `notification_outbox` | Stores the event UUID, type, target, event version, safe payload, publication state, publish count, next eligible time (`available_at`), lease token and expiry, and creation/publication times. A delivery owns `DISPATCH` and `DEAD_LETTER` events at its dispatch generation. A notification owns `STATUS_CHANGED` events at its status version. Database checks enforce the target for each type. |
+
+### Idempotency and transaction boundaries
+
+The physical schema stores the key and fingerprint on the notification itself, consolidating the separate idempotency record from the logical design. The unique pair `(application_id, idempotency_key)` arbitrates concurrent submissions. A different application can use the same key. A key remains reserved for the lifetime of its notification, covering the minimum 24-hour replay window and pending dispatch. Retention must preserve outstanding work. Compare the stored fingerprint when resolving a conflict.
+
+Intake must insert the notification, channel deliveries and initial dispatch events in one transaction. Set each event's availability to the scheduled time or the acceptance time. When a worker changes delivery state, lock the parent, recompute its overall status, increment its version and persist the attempt outcome and related outbox events in one transaction. Individual deliveries determine the rollup described in the [low-level design](LLD.md#delivery-states-and-notification-rollup). `SENT` records provider acceptance. `DELIVERED` requires a verified receipt or a durable in-app write. The optional confirmation status records receipt availability and outcome, including `UNSUPPORTED` and `UNCONFIRMED`.
+
+### Indexes and recovery
+
+| Index columns | Purpose |
+| --- | --- |
+| Notification `(application_id, created_at, id)` and `(application_id, status, created_at, id)` | Stable keyset history, with or without a status filter. The UUID breaks timestamp ties. |
+| Notification `(status, scheduled_at)` | Find scheduled requests by due time. |
+| Delivery unique `(notification_id, channel)` and index `(channel, status)` | Load a notification's deliveries, enforce one per channel and select deliveries within a channel. |
+| Delivery `(status, next_retry_at)` and `(status, lease_expires_at)` | Find due retries and expired worker claims. |
+| Attempt unique `(delivery_id, attempt_number)` | Prevent duplicate ordinals and read ordered attempt history. |
+| Outbox unique `(delivery_id, event_type, event_version)` and `(notification_id, event_type, event_version)` | Persist at most one logical event per target, type and generation/version. Each event has exactly one non-null target. Republish with the same event UUID so consumers can recognize redeliveries. |
+| Outbox `(status, available_at, id)` and `(status, lease_expires_at)` | Claim due pending events in a stable order or recover abandoned processing leases. |
+
+The future relay can claim due rows with `FOR UPDATE SKIP LOCKED` and set a fresh lease token and expiry before committing. A completion must still own that token. On retry, release the lease, set the next available time and return to `PENDING`. On a routed publish confirmation, record `PUBLISHED` and the publication time. Superseded pending work can become `CANCELLED`. Duplicate broker deliveries remain possible after a crash between publish and confirmation persistence.
+
+### Payload access and retention
+
+Keep recipient and content objects on the delivery only. Limit column access to components that need to submit or send messages. Project safe fields for dashboard and history reads. Require encrypted database connections and encrypted volumes and backups in production. Restrict request metadata to allowlisted non-sensitive fields at intake. Keep provider credentials in runtime configuration. Persist only normalized provider identifiers, safe error codes and bounded, sanitized messages. Keep message content, raw provider responses, fingerprints and idempotency keys out of logs.
+
+PostgreSQL enforces an empty object as the payload for dispatch and dead-letter events. Those events carry a delivery reference. Status events may carry only the overall status observed at the recorded version. The relay can derive routing information from the target. This limits the data exposed to the broker and keeps replayed status events consistent.
+
+The planned retention job can clear recipient and content together after dispatch ends and the retry/reconciliation window closes. The database permits this for sent, delivered, failed or cancelled deliveries. The initial targets are seven days for payloads after dispatch and 90 days for redacted metadata. Provider receipt deduplication, recipient suppressions, versioned templates and in-app inbox storage remain separate future work.

@@ -1,4 +1,4 @@
-# Authentication API Contracts
+# NotifyHub API Contracts
 
 ## Implemented authentication behavior
 
@@ -207,4 +207,111 @@ Pagination counts keys matching the filters before applying the page limit. Inva
 
 Routes that opt into the reusable middleware accept the complete key in the `X-API-Key` request header. For example, send `X-API-Key: nh_test_<key-suffix>` over HTTPS. The middleware reads only this header and authenticates the application associated with the stored digest. It checks the key's expiration and revocation, the application's active status and environment, and the owner's active status. A successful check records `lastUsedAt`. Missing, invalid, expired, revoked, or ineligible keys all return `401` with `{"error":{"code":"INVALID_API_KEY","message":"A valid API key is required."}}`.
 
-An application environment change revokes its existing unrevoked keys. Create replacement keys afterwards and keep retired keys in the audit history. Application deactivation suspends use until reactivation and leaves revocation timestamps unchanged. The middleware is available for future application routes. The key management routes continue to use JWTs.
+An application environment change revokes its existing unrevoked keys. Create replacement keys afterwards and keep retired keys in the audit history. Application deactivation suspends use until reactivation and leaves revocation timestamps unchanged. The notification routes use application API keys. The key management routes continue to use JWTs.
+
+## Notification API
+
+Send the application's full credential in `X-API-Key` over HTTPS. The API takes the application ID from the authenticated key. A client cannot select an owner or application ID in the request. All endpoints and cursor scopes below are confined to that application. The dashboard uses separate JWT-authorized views. Responses are JSON and omit addresses, device tokens, message bodies and provider credentials.
+
+This phase accepts and stores all four channels. The outbox relay, delivery workers, providers, application quotas and dashboard notification views are planned. A successful submission confirms durable storage.
+
+| Method | Path | Success |
+| --- | --- | --- |
+| POST | `/api/v1/notifications` | `202 Accepted` with the stored notification and a `Location` for its status. A matching idempotent replay returns `200 OK` with the same notification ID and current status. |
+| GET | `/api/v1/notifications/:id` | `200 OK` with overall status, channel states, safe failure codes and timestamps. |
+| GET | `/api/v1/notifications` | `200 OK` with application history and an optional next cursor. |
+| POST | `/api/v1/notifications/:id/cancel` | `200 OK` with the cancelled notification, including on repeat. No body is needed. |
+
+Notification IDs are UUIDs. Metadata and history use `Cache-Control: no-store`.
+
+### Submit a notification
+
+Require JSON and an `Idempotency-Key` header of 1 to 128 ASCII letters, digits, dots, underscores, or hyphens. Use a new key for each logical notification and reuse it for retries. The server compares a fingerprint of the validated request, including priority, schedule, metadata, recipients and content. Default priority, equivalent timezone offsets, object key order and channel order do not affect equivalence. A matching replay sets `Idempotency-Replayed: true` and returns the original location and current status, even when the scheduled time has passed. The key is reserved for the lifetime of the notification.
+
+```json
+{
+  "priority": "NORMAL",
+  "metadata": { "referenceId": "invoice-123", "category": "billing" },
+  "deliveries": [
+    {
+      "channel": "EMAIL",
+      "recipient": { "email": "alex@example.com" },
+      "content": { "subject": "Invoice available", "text": "Your invoice is ready." }
+    },
+    {
+      "channel": "IN_APP",
+      "recipient": { "userId": "customer-123" },
+      "content": { "title": "Invoice available", "body": "Your invoice is ready." }
+    }
+  ]
+}
+```
+
+Each request accepts 1 to 4 unique channels and one recipient for each entry. `priority` is `LOW`, `NORMAL` (default), or `HIGH`. Omit `scheduledAt` for immediate eligibility. When present, it must be a future ISO 8601 timestamp with timezone and no more than 30 days ahead. The JSON body limit is 16 KiB. Optional `metadata` accepts `referenceId` (up to 128 characters) and `category` (up to 64), both nonempty strings without whitespace or control characters. Use non-sensitive identifiers. Unknown fields and duplicate channels are rejected.
+
+| Channel | Required recipient and inline content |
+| --- | --- |
+| `EMAIL` | `recipient.email` is one valid mailbox. `content.subject` is 1 to 200 characters without line breaks or control characters. `content.text` is 1 to 8,000 characters. An optional sanitized `html` part may be added when HTML support is enabled. |
+| `SMS` | `recipient.phoneNumber` uses E.164 format. `content.text` is 1 to 480 characters as an initial input limit. Provider segment and country restrictions still apply. |
+| `PUSH` | `recipient.deviceToken` is an opaque token of 1 to 2,048 characters without whitespace or control characters. `content.title` is 1 to 120 characters and `content.body` is 1 to 1,000 characters, subject to provider payload limits. |
+| `IN_APP` | `recipient.userId` identifies a recipient inside the submitting application. `content.title` is 1 to 120 characters and `content.body` is 1 to 2,000 characters. |
+
+The future template form will use a versioned template reference and variables per channel instead of inline content. Bulk or campaign requests will have their own endpoints and will create notifications under the same delivery contract.
+
+### Acceptance and status responses
+
+The API returns after PostgreSQL commits the notification, deliveries and one dispatch outbox event per delivery. The first response uses `ACCEPTED` for immediate work or `SCHEDULED` for future work. `GET` and cancellation return the same shape with the current state. This example shows a separate, single-channel submission immediately after acceptance.
+
+```json
+{
+  "notification": {
+    "id": "4bcd53e5-76e9-460a-96ce-5ceb4d18aa65",
+    "status": "ACCEPTED",
+    "priority": "NORMAL",
+    "scheduledAt": null,
+    "createdAt": "2027-01-15T10:00:00.000Z",
+    "updatedAt": "2027-01-15T10:00:00.000Z",
+    "version": 1,
+    "deliveries": [
+      {
+        "id": "5c9fd4a8-d9f9-4fe1-a751-70fe6d4ee23b",
+        "channel": "EMAIL",
+        "status": "ACCEPTED",
+        "confirmationStatus": null,
+        "attemptCount": 0,
+        "attempts": [],
+        "nextAttemptAt": null,
+        "acceptedAt": null,
+        "deliveredAt": null,
+        "failureCode": null
+      }
+    ]
+  }
+}
+```
+
+`acceptedAt` on a delivery is the provider acceptance time. `deliveredAt` records verified delivery or the durable in-app inbox write. Receipt statuses are `PENDING`, `UNSUPPORTED`, `UNCONFIRMED`, `CONFIRMED`, and `FAILED`, or `null` before receipt tracking applies. Failure codes are safe, for example `RECIPIENT_SUPPRESSED`, `RETRY_LIMIT_REACHED`, or `DELIVERY_OUTCOME_UNKNOWN`. The code for an unknown outcome means the recipient may already have received the message.
+
+Each entry in `attempts` exposes the attempt number, status, start time, completion time and duration in milliseconds. Provider identifiers, response bodies and internal error messages are omitted.
+
+### List and cancel
+
+History supports `limit` (default 20, maximum 100), `cursor`, `status`, `priority`, `channel`, `from`, `to` and `sortOrder` (`asc` or `desc`, default `desc`). The channel filter matches any requested channel. Date bounds are inclusive ISO 8601 timestamps with a timezone and apply to creation time. Creation time and ID are ordered in the same direction. Response keys are `notifications` and `pagination.nextCursor`, with a null cursor at the end. A cursor is opaque and must be used with the original filters, sort direction and application. List items omit the delivery array. Detail exposes the per-channel states.
+
+Cancellation accepts no fields. It can stop an accepted, scheduled, queued or safely deferred notification if all its deliveries are cancellable and none has a recorded worker lease or provider attempt. It invalidates old dispatch generations, cancels unpublished dispatch events and records a status event in the same transaction. Future workers must check the persisted state under the same notification row lock, including for already-published messages. Once dispatch cannot safely be cancelled, return `409 NOTIFICATION_NOT_CANCELLABLE`.
+
+### Errors and rate limits
+
+Use `{"error":{"code":"VALIDATION_ERROR","message":"Request validation failed.","details":[{"field":"deliveries.0.recipient.email","message":"Enter a valid email address."}]}}`. Omit `details` when there are no field errors. Responses must not echo a credential or recipient value.
+
+| HTTP status | Error code and behavior |
+| --- | --- |
+| `400` | `VALIDATION_ERROR` or `INVALID_JSON` for invalid or missing headers, body, UUID, query, cursor, or schedule. |
+| `401` | `INVALID_API_KEY` for missing, invalid, revoked or expired credentials, inactive accounts or applications, or environment mismatches. |
+| `404` | `NOTIFICATION_NOT_FOUND` for absent records and records owned by another application. |
+| `409` | `IDEMPOTENCY_KEY_REUSED` for a different payload under the same key, or `NOTIFICATION_NOT_CANCELLABLE` when dispatch has already progressed. |
+| `413` | `PAYLOAD_TOO_LARGE` for requests over the configured body limit. |
+| `503` | `SERVICE_UNAVAILABLE` for recognized temporary database connection failures. Back off and retry with the same idempotency key when the result of submission is uncertain. |
+| `500` | `INTERNAL_SERVER_ERROR` for unexpected errors. |
+
+Planned controls include `422 CHANNEL_NOT_ENABLED` for disabled channels and `429 RATE_LIMITED` with `Retry-After` for application quotas.

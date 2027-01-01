@@ -1,6 +1,7 @@
 const express = require('express')
 const authRoutes = require('./routes/authRoutes')
 const applicationRoutes = require('./routes/applicationRoutes')
+const notificationRoutes = require('./routes/notificationRoutes')
 const errorHandler = require('./middleware/errorHandler')
 const cookieParser = require('cookie-parser')
 const cors = require('cors')
@@ -22,6 +23,7 @@ app.use('/api/v1/auth', (request, response, next) => {
   next()
 }, authRoutes)
 app.use('/api/v1/applications', applicationRoutes)
+app.use('/api/v1/notifications', notificationRoutes)
 app.use((request, response) => {
   response.status(404).json({
     error: {

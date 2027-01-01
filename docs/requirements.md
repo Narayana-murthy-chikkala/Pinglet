@@ -1,8 +1,8 @@
-# Authentication Requirements
+# NotifyHub Requirements
 
 ## Scope and current frontend contract
 
-This section defines the initial account authentication behavior for NotifyHub. Authentication is not implemented yet. The current registration form collects `fullName`, `email`, `password`, `confirmPassword`, and acceptance of terms. The current login form collects `email`, `password`, and a `rememberMe` choice. `confirmPassword`, terms acceptance, and `rememberMe` are client workflow fields; password confirmation and terms acceptance are validated by the API registration request, while `rememberMe` selects the refresh-session lifetime. The client must not send a role.
+The requirements below describe the original account authentication design. Authentication, Application Management, and API Key Management are implemented. The [API contracts](api-documentation.md) document the shipped behavior. The registration form collects `fullName`, `email`, `password`, `confirmPassword`, and acceptance of terms. Confirmation and terms acceptance are frontend checks. Login uses `email`, `password`, and an optional `rememberMe` choice that selects the session lifetime.
 
 ## Functional requirements
 
@@ -49,3 +49,40 @@ This section defines the initial account authentication behavior for NotifyHub. 
 - Validate request shape and size on the server. Never trust client role or account status. Avoid logging credentials, cookies, authorization headers, or token values.
 - CORS uses an explicit frontend-origin allowlist with credentials only where cookies are needed. Refresh and logout require same-origin/allowed-origin checks and a CSRF protection mechanism in addition to SameSite cookies.
 - Password recovery, email verification, OAuth, MFA, and organization/team membership are future enhancements and are outside this initial design.
+
+## Notification service requirements
+
+The notification endpoints, data model, broker, workers, provider integrations, and dashboard updates described here are proposed.
+
+### Functional scope
+
+| Phase | Capabilities |
+| --- | --- |
+| Initial release | Transactional email through the unified API. Accept a single recipient per selected channel, starting with email. Support immediate and scheduled dispatch, high/normal/low priority, idempotent submission, delivery history, status, cancellation before dispatch starts, and bounded retries. Record provider acceptance and authenticated delivery receipts when available. Stream status updates to authorized dashboard sessions. |
+| Additional channels and resilience | Add SMS, push, and in-app workers behind the same API contract. Enable multiple channels per request as their adapters become available. Provide an application-scoped durable inbox for in-app messages and define its recipient access before rollout. Add provider failover only for failures that establish no acceptance. |
+| Content and audience tools | Add versioned templates, user preferences, bulk submission and campaigns. Define recipient consent, unsubscribe and suppression operations for any new notification category before enabling it. Reuse the single-notification workflow for each recipient in a bulk job. |
+
+An application can request only its own resources. Each enabled channel is validated before acceptance. If one requested channel is unavailable, reject the entire request so callers know exactly what was accepted. Manual cancellation applies to the whole notification before any worker owns a delivery or any provider submission has started.
+
+### Non-functional requirements and launch goals
+
+| Concern | Initial design requirement or target |
+| --- | --- |
+| API latency | Aim for p95 ≤ 250 ms and p99 ≤ 750 ms for valid, non-throttled submissions in the same region. Measure request receipt to durable acceptance response, including authentication and rate limiting. |
+| Throughput | Aim for 50 submissions/s across multiple applications and 100 channel dispatches/s in a separate test with a preloaded backlog and stub provider. Start with two API processes and two email workers on a 4 vCPU, 8 GB test host. Measure sustained operation for 15 minutes. Real delivery throughput depends on provider quotas and response times. |
+| Dispatch latency | Aim for p95 ≤ 5 s from immediate acceptance to the first dispatch attempt under healthy, unsaturated conditions, and p95 ≤ 10 s from a scheduled time to the first attempt. Provider delivery time is outside these targets. |
+| Scalability | Scale stateless HTTP processes and each channel's workers separately. Bound database pools, consumer prefetch, and provider concurrency. Reserve capacity for normal and low priority work. |
+| Availability and fault tolerance | Use 99.5% monthly availability of the notification HTTP API as an initial deployment goal. Track provider and dispatch availability separately. Keep requests already accepted recoverable during transient broker or provider outages. A single-host Compose deployment does not provide high availability. |
+| Reliability and consistency | Commit the notification, channel deliveries, and dispatch events together before replying. Use at-least-once messaging and idempotent workers. Keep status and retry decisions in PostgreSQL. Never promise exactly-once provider delivery. |
+| Security and tenant isolation | Authenticate programs with application API keys and dashboard users with JWTs. Scope records, idempotency, throttles, suppressions, and socket rooms to an authorized application. Restrict roles and provider credentials by component. |
+| Maintainability and observability | Use the existing Node.js project, provider adapters, versioned event envelopes, and reproducible integration tests. Monitor API latency, errors, backlog age, delivery failures, retries and dead letters. Document recovery steps before production rollout. |
+
+These numbers are launch goals. Record the actual load-test setup, capacity and failure behavior before publishing any performance claims.
+
+### Privacy and abuse prevention
+
+- Start with transactional messages and verified senders controlled by the platform. The calling application supplies recipients only for traffic it is authorized to send. Apply an application-scoped suppression check at dispatch, including any provider opt-outs or hard bounces the integration can report. Stop sends when a recipient is suppressed. Enable marketing only after opt-in, unsubscribe, and suppression enforcement are available for the relevant channel. Future preferences are evaluated at dispatch so scheduled sends respect later changes.
+- Use TLS on public connections and encrypted storage and backups for recipient and content data. Limit access to sending roles, redact credential headers and request bodies from logs, and keep addresses, message content, and API keys out of broker messages, dashboards' status events, and metrics labels.
+- Inject provider credentials and webhook verification secrets at runtime through deployment secrets. Separate development and production credentials, scope access to each adapter and sender, and rotate credentials without changing notification records. Verify callback signatures before accepting receipts and deduplicate trusted provider event IDs.
+- Rate-limit per application across API keys. Cap recipients, payload size, priority usage, and scheduling horizon. Use provider quotas and bounded queues to limit backlogs. Use Redis as a limiter and cache, while PostgreSQL remains authoritative for ownership and notification records.
+- Start with a 7-day payload retention goal after dispatch ends and a 90-day redacted metadata history. Retain scheduled payloads until dispatch or cancellation and keep any data still needed for retries or receipt correlation. Define backup expiry, suppression retention, deletion, and exceptions before production use.
